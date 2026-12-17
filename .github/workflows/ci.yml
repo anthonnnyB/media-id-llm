@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Unit tests (no LLM: the model is faked)
+        run: pytest -q
+      - name: Rules-only benchmark must never mis-identify
+        run: |
+          python evals/benchmark.py --mode rules --name ci --out /tmp/bench
+          python -c "import json; r=json.load(open('/tmp/bench/ci.json'))['runs'][0]; print(r); assert r['wrong_pct'] == 0, 'rules stage produced a wrong identification'"
+      - name: Image builds
+        run: docker build -f docker/Dockerfile -t mediaid:ci .

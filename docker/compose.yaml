@@ -1,0 +1,60 @@
+# Run from the repo root, after `cp .env.example .env`. Pass --env-file: with -f, Compose looks for
+# .env next to this file, so ${MEDIA_INBOX} etc. below would otherwise ignore your settings.
+#   docker compose --env-file .env -f docker/compose.yaml up -d ollama
+#   docker compose --env-file .env -f docker/compose.yaml exec ollama ollama pull qwen3.5:4b
+#   docker compose --env-file .env -f docker/compose.yaml run --rm mediaid -m mediaid organize /inbox /library        # dry run
+#   docker compose --env-file .env -f docker/compose.yaml --profile bench run --rm bench
+name: mediaid
+
+x-app: &app
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  image: mediaid:latest
+  env_file:
+    - path: ../.env
+      required: false
+  environment:
+    OLLAMA_URL: http://ollama:11434
+  depends_on:
+    - ollama
+
+services:
+  ollama:
+    image: ollama/ollama:0.40.21          # pinned: the version the benchmark numbers were measured on
+    restart: unless-stopped
+    # No published port: Ollama has no auth. Only containers on this network can reach it.
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${MEDIAID_NUM_CTX:-2048}
+      OLLAMA_NUM_PARALLEL: 1              # KV cache is allocated per parallel slot; 1 keeps RAM flat
+      OLLAMA_MAX_LOADED_MODELS: 1         # 16 GB box: never two models resident at once
+      OLLAMA_KEEP_ALIVE: 15m              # stay warm for a batch, free the RAM when idle
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ollama:/root/.ollama
+    mem_limit: 8g                         # hard ceiling: a mistake can't OOM the rest of the host
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  mediaid:
+    <<: *app
+    profiles: ["tools"]
+    volumes:
+      - ${MEDIA_INBOX:-../inbox}:/inbox
+      - ${MEDIA_LIBRARY:-../library}:/library
+    command: ["-m", "mediaid", "--help"]
+
+  bench:
+    <<: *app
+    profiles: ["bench"]
+    pid: host                             # lets benchmark.py read the Ollama runner's RSS from /proc
+    user: root                            # /proc/<pid>/status of another container's process
+    volumes:
+      - ../evals/results:/app/evals/results
+    command: ["evals/benchmark.py", "--mode", "rules,llm,hybrid"]
+
+volumes:
+  ollama:

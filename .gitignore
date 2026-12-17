@@ -1,0 +1,26 @@
+# secrets and local config
+.env
+*.local.md
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# raw per-file benchmark logs (summaries in evals/results/ are committed)
+evals/results/raw/
+
+# organize-run manifests (contain real paths from your library)
+manifests/
+*.manifest.jsonl
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
